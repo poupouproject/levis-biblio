@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { LevisClient } from '@/lib/levis/client';
 import { SessionExpiredError } from '@/lib/levis/errors';
 import { demoRead } from './demo';
+import { forgetLoans } from './loans-cache';
 import { withReturn, type ReturnPath } from './return-path';
 import { getAccountSession, isSignedIn } from './session';
 
@@ -41,6 +42,7 @@ export async function readAccount<T>(
     return { ok: true, value: await read(new LevisClient(session.levis)) };
   } catch (error) {
     if (error instanceof SessionExpiredError) {
+      forgetLoans(session.levis);
       session.destroy();
       return { ok: false, reason: 'expiree' };
     }
@@ -51,6 +53,8 @@ export async function readAccount<T>(
 /**
  * Exécute une lecture sur le portail avec la session de l'usager (ou sur le dossier fictif en démo).
  * Session absente → connexion. Session expirée côté Ville → suppression du cookie, puis connexion.
+ * Chaque page de Mon dossier passe par ici : l'état gardé pour les fiches (`loans-cache.ts`) est
+ * alors oublié, et la prochaine fiche relit le portail.
  */
 export async function withAccount<T>(
   read: (client: LevisClient) => Promise<T>,
@@ -59,6 +63,7 @@ export async function withAccount<T>(
   const session = await getAccountSession();
   if (session.demo) return demoRead(read, session.demo);
   if (!session.levis) redirect(withReturn(LOGIN_PATH, suite));
+  forgetLoans(session.levis);
   try {
     return await read(new LevisClient(session.levis));
   } catch (error) {

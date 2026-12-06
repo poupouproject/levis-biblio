@@ -22,6 +22,16 @@ vi.mock('@/lib/catalog/source', () => ({
 }));
 
 const { GET } = await import('@/app/compte/etat-oeuvre/route');
+const { forgetLoans } = await import('@/lib/account/loans-cache');
+
+const LEVIS = { cookies: { JSESSIONID: 'abc' }, csrf: 'x' };
+const HOLD = {
+  titleId: '321022',
+  status: 'waiting',
+  queuePosition: 4,
+  pickupLibrary: 'La Clé (Breakeyville)',
+  date: null,
+};
 
 const WORK = {
   id: '321022',
@@ -42,7 +52,8 @@ const get = async (
 
 describe('route de l’état d’une œuvre', () => {
   beforeEach(() => {
-    session.value = { levis: {} };
+    session.value = { levis: LEVIS };
+    forgetLoans(LEVIS);
     readAccount.mockReset();
     getWork.mockReset();
     getWork.mockResolvedValue(WORK);
@@ -51,7 +62,7 @@ describe('route de l’état d’une œuvre', () => {
   it('sans session ou avec un identifiant illisible : rien, sans lire le portail', async () => {
     session.value = {};
     expect((await get('oeuvre=321022')).body).toEqual({ status: null });
-    session.value = { levis: {} };
+    session.value = { levis: LEVIS };
     expect((await get('oeuvre=../x')).body).toEqual({ status: null });
     expect((await get('')).body).toEqual({ status: null });
     expect(readAccount).not.toHaveBeenCalled();
@@ -68,15 +79,7 @@ describe('route de l’état d’une œuvre', () => {
       ok: true,
       value: {
         checkouts: [],
-        holds: [
-          {
-            titleId: '321022',
-            status: 'waiting',
-            queuePosition: 4,
-            pickupLibrary: 'La Clé (Breakeyville)',
-            date: null,
-          },
-        ],
+        holds: [HOLD],
         history: [],
       },
     });
@@ -101,5 +104,39 @@ describe('route de l’état d’une œuvre', () => {
     const { status, body } = await get('oeuvre=321022');
     expect(status).toBe(200);
     expect(body).toEqual({ status: null });
+  });
+
+  it('garde le dossier cinq minutes pour la même session', async () => {
+    readAccount.mockResolvedValue({
+      ok: true,
+      value: { checkouts: [], holds: [HOLD], history: [] },
+    });
+    await get('oeuvre=321022');
+    expect((await get('oeuvre=321022')).body.status).toMatchObject({ kind: 'hold' });
+    expect(readAccount).toHaveBeenCalledTimes(1);
+
+    // Après un passage par Mon dossier (ou une action), le portail est relu
+    forgetLoans(LEVIS);
+    await get('oeuvre=321022');
+    expect(readAccount).toHaveBeenCalledTimes(2);
+
+    // Une autre session ne voit jamais ce dossier
+    session.value = { levis: { cookies: { JSESSIONID: 'autre' }, csrf: 'x' } };
+    readAccount.mockResolvedValue({ ok: true, value: { checkouts: [], holds: [], history: [] } });
+    expect((await get('oeuvre=321022')).body).toEqual({ status: null });
+    expect(readAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('ne garde rien après un échec, ni en mode démonstration', async () => {
+    readAccount.mockResolvedValueOnce({ ok: false, reason: 'expiree' });
+    await get('oeuvre=321022');
+    readAccount.mockResolvedValue({ ok: true, value: { checkouts: [], holds: [], history: [] } });
+    await get('oeuvre=321022');
+    expect(readAccount).toHaveBeenCalledTimes(2);
+
+    session.value = { demo: {} };
+    await get('oeuvre=321022');
+    await get('oeuvre=321022');
+    expect(readAccount).toHaveBeenCalledTimes(4);
   });
 });

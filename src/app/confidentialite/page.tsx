@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Card, PageHeader } from '@/components/account/PageParts';
 import { CARD_FLASH_COOKIE } from '@/lib/account/login';
+import { LOANS_CACHE_TTL_MS } from '@/lib/account/loans-cache';
 import { SESSION_TTL_SECONDS } from '@/lib/account/session';
 
 export const metadata: Metadata = {
@@ -19,7 +20,8 @@ export const metadata: Metadata = {
 };
 
 // À changer à chaque modification du texte.
-const MISE_A_JOUR = '29 octobre 2026';
+const MISE_A_JOUR = '6 décembre 2026';
+const CACHE_MINUTES = String(LOANS_CACHE_TTL_MS / 60_000);
 
 const DEPOT = 'https://github.com/poupouproject/levis-biblio';
 
@@ -70,7 +72,8 @@ export default function PrivacyPage(): JSX.Element {
           <Paragraph>
             Votre dossier d’usager (emprunts, réservations, historique, amendes, coordonnées) est
             détenu par la Ville de Lévis et son fournisseur, SirsiDynix. LévisBiblio n’en garde
-            aucune copie : il le lit sur le portail à chaque consultation.
+            aucune copie : il le lit sur le portail à chaque consultation. Seule exception, la fiche
+            d’un livre : voir « Mon dossier » ci-dessous.
           </Paragraph>
           <Paragraph>
             Aucune personne responsable de la protection des renseignements personnels n’est nommée
@@ -91,6 +94,14 @@ export default function PrivacyPage(): JSX.Element {
             La session est gardée dans un cookie chiffré, valide {String(SESSION_TTL_SECONDS / 60)}{' '}
             minutes et effacé à la déconnexion. Il contient la session ouverte sur le portail,
             jamais votre carte ni votre NIP.
+          </li>
+          <li>
+            Pour indiquer sur la fiche d’un livre si vous l’avez en main, réservé ou déjà emprunté,
+            un résumé de votre dossier (numéros des documents, dates, rang dans la file d’attente ;
+            pour l’historique, une clé tirée du titre et de l’auteur) est gardé au plus{' '}
+            {CACHE_MINUTES} minutes dans la mémoire du serveur, le temps de passer d’une fiche à
+            l’autre. Il n’est jamais écrit sur disque ni journalisé, et il est relu sur le portail
+            dès que vous ouvrez Mon dossier.
           </li>
           <li>Le site n’a aucune base de données d’usagers.</li>
           <li>

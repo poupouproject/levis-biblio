@@ -6,7 +6,7 @@ import { Catalog } from '@/lib/catalog/engine';
 import { demoRead, newDemoState } from '@/lib/account/demo';
 import { getAccountLoans } from '@/lib/levis/account';
 import { todayIso } from '@/lib/account/format';
-import { workIdentity, workStatus } from '@/lib/account/work-status';
+import { indexLoans, workIdentity, workStatus, type LoansIndex } from '@/lib/account/work-status';
 import { workStatusLabel } from '@/lib/account/work-status-label';
 import demoFile from '@/lib/catalog/catalogue-demo.json';
 
@@ -73,12 +73,8 @@ const past = (
   titleId: string | null = null,
 ): HistoryEntry => ({ titleId, title, author, checkedOut, returned });
 
-const loans = (partial: Partial<AccountLoans>): AccountLoans => ({
-  checkouts: [],
-  holds: [],
-  history: [],
-  ...partial,
-});
+const loans = (partial: Partial<AccountLoans>): LoansIndex =>
+  indexLoans({ checkouts: [], holds: [], history: [], ...partial });
 
 describe('état personnel d’une œuvre', () => {
   const identity = workIdentity(ONE_PIECE_22);
@@ -167,6 +163,35 @@ describe('état personnel d’une œuvre', () => {
       ),
     ).toBeNull();
   });
+
+  it('réduit le dossier : ni titre, ni auteur, ni code-barres, ni réservation annulée', () => {
+    const index = indexLoans({
+      checkouts: [checkout('321022', TODAY)],
+      holds: [hold('321022', 'waiting', 3)],
+      history: [
+        past('One Piece. 22, Espoir', 'Oda, Eiichirô', '2025-06-01', '2025-06-15', '500022'),
+        past('One Piece. 23, Vivi', 'Oda, Eiichirô', '2025-07-01', '2025-07-01'),
+      ],
+    });
+    expect(index.checkouts).toEqual([{ titleId: '321022', dueDate: TODAY }]);
+    expect(index.holds).toEqual([
+      {
+        titleId: '321022',
+        status: 'waiting',
+        queuePosition: 3,
+        pickupLibrary: 'Anne-Marie-Filteau (St-Nicolas)',
+        date: null,
+      },
+    ]);
+    expect(index.history).toHaveLength(1);
+    expect(Object.keys(index.history[0] ?? {}).sort()).toEqual([
+      'authorless',
+      'checkedOut',
+      'key',
+      'titleId',
+      'tome',
+    ]);
+  });
 });
 
 describe('libellés de l’état d’une œuvre', () => {
@@ -232,7 +257,7 @@ describe('état d’une œuvre en mode démonstration', () => {
     subjects: null,
   }));
   const catalog = new Catalog(rows);
-  const demoLoans = demoRead(getAccountLoans, newDemoState());
+  const demoLoans = indexLoans(demoRead(getAccountLoans, newDemoState()));
 
   const statusOf = (titleId: string): ReturnType<typeof workStatus> => {
     const found = catalog.getWork(titleId);
