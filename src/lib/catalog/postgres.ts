@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Pool, QueryResultRow } from 'pg';
-import { PERIOD_LABELS, interleave, showsSeries } from './engine';
+import { PERIOD_LABELS, interleave, keyTome, showsSeries, workGrouping } from './engine';
 import { fold, tokenize } from './normalize';
 import {
   BASE_ORDER,
@@ -32,6 +32,7 @@ import type {
   SearchResult,
   SeriesSummary,
   Suggestion,
+  WorkGrouping,
 } from './types';
 
 /** Les compteurs d'un parcours ne changent qu'à la restructuration du catalogue. */
@@ -228,6 +229,26 @@ export class PostgresCatalog implements CatalogStore {
       subjects: row.sujets ?? [],
       editions: rowsToEditions(row.editions),
     };
+  }
+
+  async grouping(id: string): Promise<WorkGrouping | null> {
+    const [row] = await this.rows<{ cle: string | null }>(
+      `select cle_regroupement as cle from oeuvres
+        where id = coalesce(
+          (select id from catalogue_oeuvres where ref = $1),
+          (select oeuvre_id from editions where title_id = $1 or isbn = $1 limit 1))`,
+      [id],
+    );
+    if (!row?.cle) return null;
+    const tome = keyTome(row.cle);
+    if (!tome) return workGrouping(row.cle, 0);
+    // Comme l'ingestion : les œuvres avec auteur de ce tome (`fold` ne laisse ni « % » ni « _ »)
+    const [count] = await this.rows<{ n: number }>(
+      `select count(*)::int as n from oeuvres
+        where cle_regroupement like $1 || '|%' and cle_regroupement <> $1 || '|'`,
+      [tome],
+    );
+    return workGrouping(row.cle, count?.n ?? 0);
   }
 
   async editionCovers(titleIds: string[]): Promise<Record<string, EditionCover>> {

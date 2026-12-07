@@ -17,8 +17,9 @@ const readAccount = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/account/dal', () => ({ readAccount }));
 vi.mock('@/lib/levis/account', () => ({ getAccountLoans: vi.fn() }));
 const getWork = vi.hoisted(() => vi.fn());
+const grouping = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/catalog/source', () => ({
-  getCatalog: () => Promise.resolve({ catalog: { getWork } }),
+  getCatalog: () => Promise.resolve({ catalog: { getWork, grouping } }),
 }));
 
 const { GET } = await import('@/app/compte/etat-oeuvre/route');
@@ -57,6 +58,8 @@ describe('route de l’état d’une œuvre', () => {
     readAccount.mockReset();
     getWork.mockReset();
     getWork.mockResolvedValue(WORK);
+    grouping.mockReset();
+    grouping.mockResolvedValue({ key: 's:one piece|22|oda', orphanTome: 's:one piece|22' });
   });
 
   it('sans session ou avec un identifiant illisible : rien, sans lire le portail', async () => {
@@ -125,6 +128,28 @@ describe('route de l’état d’une œuvre', () => {
     readAccount.mockResolvedValue({ ok: true, value: { checkouts: [], holds: [], history: [] } });
     expect((await get('oeuvre=321022')).body).toEqual({ status: null });
     expect(readAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('catalogue injoignable : rien, sans erreur ni lecture du portail', async () => {
+    getWork.mockRejectedValue(new Error('base'));
+    const { status, body, cache } = await get('oeuvre=321022');
+    expect(status).toBe(200);
+    expect(body).toEqual({ status: null });
+    expect(cache).toBe('private, no-store');
+    expect(readAccount).not.toHaveBeenCalled();
+  });
+
+  it('ne garde pas un dossier lu pendant une action (autre onglet)', async () => {
+    readAccount.mockImplementationOnce(() => {
+      // L'action oublie le dossier avant et après, pendant que la fiche le lit
+      forgetLoans(LEVIS);
+      forgetLoans(LEVIS);
+      return Promise.resolve({ ok: true, value: { checkouts: [], holds: [HOLD], history: [] } });
+    });
+    expect((await get('oeuvre=321022')).body.status).toMatchObject({ kind: 'hold' });
+    readAccount.mockResolvedValue({ ok: true, value: { checkouts: [], holds: [], history: [] } });
+    expect((await get('oeuvre=321022')).body).toEqual({ status: null });
+    expect(readAccount).toHaveBeenCalledTimes(2);
   });
 
   it('ne garde rien après un échec, ni en mode démonstration', async () => {

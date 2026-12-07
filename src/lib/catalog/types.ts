@@ -22,6 +22,17 @@ export interface EditionCover {
   cover: string | null;
 }
 
+/**
+ * Comment le catalogue a regroupé une œuvre, pour y reconnaître un document de l'historique qui
+ * n'a pas l'ID de sa notice.
+ */
+export interface WorkGrouping {
+  /** Clé de `groupKey` de l'œuvre. */
+  key: string;
+  /** Tome que rejoint un document sans auteur, s'il rejoint cette œuvre ; sinon `null`. */
+  orphanTome: string | null;
+}
+
 export interface CatalogEdition {
   titleId: string;
   isbn: string | null;

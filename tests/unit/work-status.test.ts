@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Checkout, HistoryEntry, Hold } from '@/types';
 import type { AccountLoans } from '@/lib/levis/account';
-import type { CatalogEdition, CatalogWork, RawEdition } from '@/lib/catalog/types';
+import type { RawEdition } from '@/lib/catalog/types';
 import { Catalog } from '@/lib/catalog/engine';
 import { demoRead, newDemoState } from '@/lib/account/demo';
 import { getAccountLoans } from '@/lib/levis/account';
@@ -12,29 +12,32 @@ import demoFile from '@/lib/catalog/catalogue-demo.json';
 
 const TODAY = '2026-11-20';
 
-const edition = (titleId: string, title: string): CatalogEdition => ({
-  titleId,
+const notice = (titleId: string, title: string, author: string | null): RawEdition => ({
   isbn: null,
+  titleId,
   title,
-  year: 2020,
-  format: 'livre',
-  formatLabel: 'Livres',
+  author,
   publisher: null,
+  year: 2020,
+  format: null,
   pages: null,
   cover: null,
+  summary: null,
+  subjects: null,
 });
 
-const work = (
-  id: string,
-  authors: string[],
-  editions: CatalogEdition[],
-): Pick<CatalogWork, 'id' | 'authors' | 'editions'> => ({ id, authors, editions });
+/** Identité d'une œuvre telle que la route la construit : œuvre et regroupement du catalogue. */
+const identityIn = (rows: RawEdition[], titleId: string): ReturnType<typeof workIdentity> => {
+  const catalog = new Catalog(rows);
+  const found = catalog.getWork(titleId);
+  if (!found) throw new Error(`Œuvre ${titleId} absente`);
+  return workIdentity(found, catalog.grouping(titleId));
+};
 
-const ONE_PIECE_22 = work(
-  '321022',
-  ['Eiichirô Oda'],
-  [edition('321022', 'One Piece. 22, Espoir'), edition('500022', 'One Piece. 22, Espoir')],
-);
+const ONE_PIECE_22 = [
+  notice('321022', 'One Piece. 22, Espoir', 'Oda, Eiichirô, 1975-'),
+  notice('500022', 'One Piece. 22, Espoir', 'Oda, Eiichirô'),
+];
 
 const checkout = (titleId: string | null, dueDate: string | null): Checkout => ({
   barcode: `b${titleId ?? ''}`,
@@ -77,7 +80,7 @@ const loans = (partial: Partial<AccountLoans>): LoansIndex =>
   indexLoans({ checkouts: [], holds: [], history: [], ...partial });
 
 describe('état personnel d’une œuvre', () => {
-  const identity = workIdentity(ONE_PIECE_22);
+  const identity = identityIn(ONE_PIECE_22, '321022');
 
   it('reconnaît un emprunt en cours par l’ID de n’importe quelle édition', () => {
     expect(
@@ -135,6 +138,47 @@ describe('état personnel d’une œuvre', () => {
   it('accepte un tome sans auteur dans l’historique', () => {
     const history = [past('One Piece. 22, Espoir', null, '2025-06-01', '2025-06-15')];
     expect(workStatus(loans({ history }), identity, TODAY)?.kind).toBe('history');
+  });
+
+  it('reconnaît un nom de famille composé, que le nom affiché ne redonne pas', () => {
+    const rows = [
+      notice('1', 'Le petit prince', 'Saint-Exupéry, Antoine de, 1900-1944'),
+      notice('2', 'Désert', 'Le Clézio, J. M. G. (Jean-Marie Gustave), 1940-'),
+    ];
+    const history = [
+      past('Le petit prince', 'Saint-Exupéry, Antoine de, 1900-1944', '2025-06-01', '2025-06-15'),
+      past('Désert', 'Le Clézio, J. M. G., 1940-', '2025-07-01', '2025-07-15'),
+    ];
+    expect(workStatus(loans({ history }), identityIn(rows, '1'), TODAY)).toMatchObject({
+      kind: 'history',
+      count: 1,
+      lastCheckedOut: '2025-06-01',
+    });
+    expect(workStatus(loans({ history }), identityIn(rows, '2'), TODAY)).toMatchObject({
+      kind: 'history',
+      lastCheckedOut: '2025-07-01',
+    });
+  });
+
+  it('un tome sans auteur partagé par deux auteurs ne rejoint aucune de leurs œuvres', () => {
+    const rows = [
+      notice('1', 'Coeur. 1', 'Tremblay, Anne'),
+      notice('2', 'Coeur. 1', 'Gagnon, Marc'),
+      notice('3', 'Coeur. 1', null),
+    ];
+    const history = [past('Coeur. 1', null, '2025-06-01', '2025-06-15')];
+    expect(workStatus(loans({ history }), identityIn(rows, '1'), TODAY)).toBeNull();
+    expect(workStatus(loans({ history }), identityIn(rows, '2'), TODAY)).toBeNull();
+    // Comme le catalogue, qui le garde à part : sa propre œuvre le reconnaît
+    expect(workStatus(loans({ history }), identityIn(rows, '3'), TODAY)?.kind).toBe('history');
+  });
+
+  it('sans regroupement connu, se fie seulement à l’ID du titre', () => {
+    const catalog = new Catalog(ONE_PIECE_22);
+    const found = catalog.getWork('321022');
+    if (!found) throw new Error('Œuvre absente');
+    const history = [past('One Piece. 22, Espoir', 'Oda, Eiichirô', '2025-06-01', '2025-06-15')];
+    expect(workStatus(loans({ history }), workIdentity(found, null), TODAY)).toBeNull();
   });
 
   it('se fie à l’ID du titre quand l’historique le donne', () => {
@@ -262,7 +306,7 @@ describe('état d’une œuvre en mode démonstration', () => {
   const statusOf = (titleId: string): ReturnType<typeof workStatus> => {
     const found = catalog.getWork(titleId);
     if (!found) throw new Error(`Œuvre ${titleId} absente du jeu de démo`);
-    return workStatus(demoLoans, workIdentity(found), todayIso());
+    return workStatus(demoLoans, workIdentity(found, catalog.grouping(titleId)), todayIso());
   };
 
   it('donne les emprunts, les réservations et l’historique du dossier fictif', () => {

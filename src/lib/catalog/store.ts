@@ -11,6 +11,7 @@ import type {
   SeriesSummary,
   SeriesWithWorks,
   Suggestion,
+  WorkGrouping,
 } from './types';
 
 export interface CatalogStore {
@@ -18,6 +19,8 @@ export interface CatalogStore {
   suggest(q: string, limit?: number): Promise<Suggestion[]>;
   /** Par title_id de n'importe quelle édition de l'œuvre, ou par ISBN. */
   getWork(id: string): Promise<CatalogWork | null>;
+  /** Clé de regroupement de l'œuvre (mêmes identifiants que `getWork`), pour l'historique. */
+  grouping(id: string): Promise<WorkGrouping | null>;
   /** ISBN et couverture de la notice exacte, par title_id ; les inconnues sont absentes. */
   editionCovers(titleIds: string[]): Promise<Record<string, EditionCover>>;
   getSeries(slug: string): Promise<SeriesWithWorks | null>;
@@ -37,6 +40,7 @@ export function memoryStore(catalog: Catalog): CatalogStore {
     search: (query) => Promise.resolve(catalog.search(query)),
     suggest: (q, limit) => Promise.resolve(catalog.suggest(q, limit)),
     getWork: (id) => Promise.resolve(catalog.getWork(id)),
+    grouping: (id) => Promise.resolve(catalog.grouping(id)),
     editionCovers: (titleIds) => Promise.resolve(catalog.editionCovers(titleIds)),
     getSeries: (slug) => {
       const entry = catalog.getSeries(slug);

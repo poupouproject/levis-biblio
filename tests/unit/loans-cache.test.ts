@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  GuardedCache,
   SessionCache,
   cachedLoans,
   forgetLoans,
   rememberLoans,
   sessionKey,
+  startLoansRead,
 } from '@/lib/account/loans-cache';
 import type { LoansIndex } from '@/lib/account/work-status';
 
@@ -88,15 +90,45 @@ describe('dossier gardé pour les fiches', () => {
   });
 
   it('rend le dossier à la même session seulement', () => {
-    rememberLoans(alice, loans);
+    rememberLoans(alice, loans, startLoansRead());
     expect(cachedLoans(alice)).toBe(loans);
     expect(cachedLoans(bob)).toBeUndefined();
   });
 
   it('oublie le dossier sur demande, sans erreur hors session', () => {
-    rememberLoans(alice, loans);
+    rememberLoans(alice, loans, startLoansRead());
     forgetLoans(alice);
     forgetLoans(undefined);
+    expect(cachedLoans(alice)).toBeUndefined();
+  });
+});
+
+describe('cache gardé contre les lectures dépassées', () => {
+  it('garde une lecture commencée après l’effacement', () => {
+    const cache = new GuardedCache<string>(1000, 10, () => 0);
+    cache.delete('a');
+    const since = cache.mark();
+    cache.set('a', 'dossier', since);
+    expect(cache.get('a')).toBe('dossier');
+  });
+
+  it('écarte une lecture commencée avant un effacement (action dans un autre onglet)', () => {
+    const cache = new GuardedCache<string>(1000, 10, () => 0);
+    const since = cache.mark();
+    cache.delete('a'); // avant l'action
+    cache.delete('a'); // après l'action
+    cache.set('a', 'dossier d’avant l’action', since);
+    expect(cache.get('a')).toBeUndefined();
+    // Une autre clé n'est pas touchée
+    cache.set('b', 'autre dossier', since);
+    expect(cache.get('b')).toBe('autre dossier');
+  });
+
+  it('ne garde pas le dossier lu si Mon dossier l’a oublié entre-temps', () => {
+    const alice = { cookies: { JSESSIONID: 'alice-garde' }, csrf: 'x' };
+    const since = startLoansRead();
+    forgetLoans(alice);
+    rememberLoans(alice, { checkouts: [], holds: [], history: [] }, since);
     expect(cachedLoans(alice)).toBeUndefined();
   });
 });

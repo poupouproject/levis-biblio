@@ -61,6 +61,42 @@ export class SessionCache<T> {
 }
 
 /**
+ * Cache dont un effacement l'emporte sur une lecture en cours : une valeur lue à la source avant
+ * l'effacement (une action faite entre-temps dans un autre onglet) n'y est pas remise.
+ */
+export class GuardedCache<T> {
+  private readonly values: SessionCache<T>;
+  /** Repère du dernier effacement de chaque clé, gardé aussi longtemps qu'une valeur. */
+  private readonly cleared: SessionCache<number>;
+  private tick = 0;
+
+  constructor(ttlMs: number, maxEntries: number, now: () => number = Date.now) {
+    this.values = new SessionCache<T>(ttlMs, maxEntries, now);
+    this.cleared = new SessionCache<number>(ttlMs, maxEntries, now);
+  }
+
+  get(key: string): T | undefined {
+    return this.values.get(key);
+  }
+
+  /** Repère à prendre avant de lire la source, puis à passer à `set`. */
+  mark(): number {
+    return ++this.tick;
+  }
+
+  /** Ne garde la valeur que si la clé n'a pas été effacée depuis `since`. */
+  set(key: string, value: T, since: number): void {
+    if ((this.cleared.get(key) ?? 0) >= since) return;
+    this.values.set(key, value);
+  }
+
+  delete(key: string): void {
+    this.values.delete(key);
+    this.cleared.set(key, ++this.tick);
+  }
+}
+
+/**
  * Clé d'une session du portail : HMAC de ses cookies. La mémoire ne contient donc pas le jeton
  * lui-même, qui ouvrirait le dossier ; la clé change dès que le portail renouvelle sa session.
  */
@@ -70,9 +106,10 @@ export function sessionKey(state: LevisSessionState, secret: string): string {
 }
 
 // Sur `globalThis` : une seule instance pour les routes, les pages et les actions du serveur
-const STORE = Symbol.for('levis-biblio.loans-cache');
-const store = globalThis as unknown as Record<symbol, SessionCache<LoansIndex> | undefined>;
-const cache = (store[STORE] ??= new SessionCache<LoansIndex>(LOANS_CACHE_TTL_MS, MAX_ENTRIES));
+// (nom versionné : une instance d'une forme antérieure peut survivre à un rechargement à chaud)
+const STORE = Symbol.for('levis-biblio.loans-cache.v2');
+const store = globalThis as unknown as Record<symbol, GuardedCache<LoansIndex> | undefined>;
+const cache = (store[STORE] ??= new GuardedCache<LoansIndex>(LOANS_CACHE_TTL_MS, MAX_ENTRIES));
 
 const keyOf = (state: LevisSessionState): string =>
   sessionKey(state, process.env.LEVIS_SESSION_SECRET ?? '');
@@ -86,8 +123,14 @@ export function cachedLoans(state: LevisSessionState): LoansIndex | undefined {
   return cache.get(keyOf(state));
 }
 
-export function rememberLoans(state: LevisSessionState, loans: LoansIndex): void {
-  cache.set(keyOf(state), loans);
+/** Repère à prendre avant de lire le portail, puis à passer à `rememberLoans`. */
+export function startLoansRead(): number {
+  return cache.mark();
+}
+
+/** Garde le dossier lu, sauf s'il a été oublié pendant la lecture (`since`). */
+export function rememberLoans(state: LevisSessionState, loans: LoansIndex, since: number): void {
+  cache.set(keyOf(state), loans, since);
 }
 
 /** À appeler en entrant dans Mon dossier, après une action, à la déconnexion et à l'expiration. */

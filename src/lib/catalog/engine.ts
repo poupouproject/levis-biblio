@@ -26,6 +26,7 @@ import type {
   SearchResult,
   SeriesSummary,
   Suggestion,
+  WorkGrouping,
 } from './types';
 
 export const PERIOD_LABELS: Record<Period, string> = {
@@ -72,6 +73,9 @@ export interface CatalogStats {
 export class Catalog {
   private readonly indexed: IndexedWork[];
   private readonly byId = new Map<string, IndexedWork>();
+  /** Clé de regroupement de chaque œuvre, et nombre d'œuvres avec auteur par tome. */
+  private readonly groupKeys = new Map<IndexedWork, string>();
+  private readonly authoredTomes = new Map<string, number>();
   private readonly editionsByTitleId = new Map<string, EditionCover>();
   private readonly seriesBySlug = new Map<string, SeriesEntry>();
   private readonly authors: AuthorEntry[];
@@ -115,12 +119,15 @@ export class Catalog {
       else groups.set(key, { raw: [row], parsed });
     }
 
+    for (const [tome, keys] of tomeAuthors) this.authoredTomes.set(tome, keys.length);
+
     this.indexed = [];
     const authorMap = new Map<string, AuthorEntry>();
-    for (const { raw, parsed } of groups.values()) {
+    for (const [key, { raw, parsed }] of groups) {
       const item = buildWork(raw, parsed, now);
       if (!item) continue;
       this.indexed.push(item);
+      this.groupKeys.set(item, key);
       for (const edition of raw) {
         const id = edition.titleId ?? edition.isbn;
         if (id) this.byId.set(id, item);
@@ -241,6 +248,14 @@ export class Catalog {
 
   getWork(id: string): CatalogWork | null {
     return this.byId.get(id)?.work ?? null;
+  }
+
+  /** Regroupement de l'œuvre, par les mêmes identifiants que `getWork`. */
+  grouping(id: string): WorkGrouping | null {
+    const item = this.byId.get(id);
+    const key = item ? this.groupKeys.get(item) : undefined;
+    if (key === undefined) return null;
+    return workGrouping(key, this.authoredTomes.get(keyTome(key) ?? '') ?? 0);
   }
 
   /** ISBN et couverture des notices connues, par title_id ; les inconnues sont absentes. */
@@ -484,6 +499,28 @@ export function groupKey(
     key: tome ? `${tome}|${authorKey ?? ''}` : `t:${fold(parsed.title)}|${authorKey ?? ''}`,
     tome,
   };
+}
+
+/**
+ * Partie série et tome d'une clé de `groupKey` (`s:série|place|auteur`), sans l'auteur. `fold`
+ * ne laisse ni « | » ni « : » dans la série : le découpage est sûr.
+ */
+export function keyTome(key: string): string | null {
+  if (!key.startsWith('s:')) return null;
+  const parts = key.split('|');
+  return parts.length === 3 ? `${parts[0] ?? ''}|${parts[1] ?? ''}` : null;
+}
+
+/**
+ * Regroupement d'une œuvre de clé `key`, quand `authoredGroups` œuvres avec auteur ont son tome.
+ * Un tome sans auteur rejoint le seul tome de même numéro qui en a un, sinon le groupe sans
+ * auteur de ce tome (`tome|`) : la règle du moteur et de l'ingestion.
+ */
+export function workGrouping(key: string, authoredGroups: number): WorkGrouping {
+  const tome = keyTome(key);
+  if (!tome) return { key, orphanTome: null };
+  const authorless = key === `${tome}|`;
+  return { key, orphanTome: authorless || authoredGroups === 1 ? tome : null };
 }
 
 /**

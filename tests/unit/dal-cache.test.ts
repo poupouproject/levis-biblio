@@ -9,14 +9,14 @@ vi.mock('@/lib/account/session', () => ({
 }));
 
 const { readAccount, withAccount } = await import('@/lib/account/dal');
-const { cachedLoans, rememberLoans } = await import('@/lib/account/loans-cache');
+const { cachedLoans, rememberLoans, startLoansRead } = await import('@/lib/account/loans-cache');
 const { SessionExpiredError } = await import('@/lib/levis/errors');
 
 const LOANS: LoansIndex = { checkouts: [], holds: [], history: [] };
 
 describe('dossier gardé pour les fiches et Mon dossier', () => {
   beforeEach(() => {
-    rememberLoans(LEVIS, LOANS);
+    rememberLoans(LEVIS, LOANS, startLoansRead());
   });
 
   it('une page de Mon dossier force la relecture sur la prochaine fiche', async () => {

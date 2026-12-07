@@ -2,32 +2,28 @@ import type { Checkout, Hold, WorkStatus } from '@/types';
 import type { AccountLoans } from '@/lib/levis/account';
 import { groupKey } from '@/lib/catalog/engine';
 import { parseAuthor, parseTitle } from '@/lib/catalog/normalize';
-import type { CatalogWork } from '@/lib/catalog/types';
+import type { CatalogWork, WorkGrouping } from '@/lib/catalog/types';
 import { isCancelledHold } from './recap';
 
-/** Ce qui identifie une œuvre : ses éditions (ID exacts) et ses clés de regroupement. */
+/**
+ * Ce qui identifie une œuvre : ses éditions (ID exacts) et son regroupement dans le catalogue.
+ * La clé vient du catalogue, jamais du nom affiché : « Antoine de Saint-Exupéry » ne redonne pas
+ * le nom de famille « Saint-Exupéry » de la notice.
+ */
 export interface WorkIdentity {
   titleIds: Set<string>;
-  /** Clés de `groupKey` : même tome (ou même titre) et même auteur. */
-  keys: Set<string>;
-  /** Tomes sans auteur : un document sans auteur au même tome correspond aussi. */
-  tomes: Set<string>;
+  /** `null` : œuvre sans clé connue, reconnue seulement par l'ID de ses éditions. */
+  grouping: WorkGrouping | null;
 }
 
-export function workIdentity(work: Pick<CatalogWork, 'id' | 'authors' | 'editions'>): WorkIdentity {
-  const authorKey = parseAuthor(work.authors[0])?.key ?? null;
-  const identity: WorkIdentity = {
-    titleIds: new Set([work.id]),
-    keys: new Set(),
-    tomes: new Set(),
+export function workIdentity(
+  work: Pick<CatalogWork, 'id' | 'editions'>,
+  grouping: WorkGrouping | null,
+): WorkIdentity {
+  return {
+    titleIds: new Set([work.id, ...work.editions.map((e) => e.titleId)]),
+    grouping,
   };
-  for (const edition of work.editions) {
-    identity.titleIds.add(edition.titleId);
-    const { key, tome } = groupKey(parseTitle(edition.title), authorKey);
-    identity.keys.add(key);
-    if (tome) identity.tomes.add(tome);
-  }
-  return identity;
 }
 
 /** Un emprunt passé, réduit à ce qui sert à le reconnaître. */
@@ -80,12 +76,15 @@ export function indexLoans(loans: AccountLoans): LoansIndex {
 
 /**
  * L'historique du portail n'a pas toujours l'ID du titre : à défaut, le titre et l'auteur, comparés
- * comme le catalogue regroupe ses éditions (une autre édition du même tome compte aussi).
+ * comme le catalogue regroupe ses éditions (une autre édition du même tome compte aussi). Un tome
+ * sans auteur ne rejoint l'œuvre que si le catalogue l'y rattacherait (`orphanTome`).
  */
 function inHistory(entry: PastLoan, identity: WorkIdentity): boolean {
   if (entry.titleId) return identity.titleIds.has(entry.titleId);
-  if (identity.keys.has(entry.key)) return true;
-  return entry.authorless && entry.tome !== null && identity.tomes.has(entry.tome);
+  const { grouping } = identity;
+  if (!grouping) return false;
+  if (entry.key === grouping.key) return true;
+  return entry.authorless && entry.tome !== null && entry.tome === grouping.orphanTome;
 }
 
 /** État personnel d'une œuvre : en main, sinon réservée, sinon déjà empruntée (ou `null`). */

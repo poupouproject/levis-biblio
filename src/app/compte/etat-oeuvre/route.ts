@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { WorkStatusResponse } from '@/types';
 import { readAccount } from '@/lib/account/dal';
-import { cachedLoans, rememberLoans } from '@/lib/account/loans-cache';
+import { cachedLoans, rememberLoans, startLoansRead } from '@/lib/account/loans-cache';
 import { getAccountSession, isSignedIn } from '@/lib/account/session';
 import { todayIso } from '@/lib/account/format';
 import { indexLoans, workIdentity, workStatus } from '@/lib/account/work-status';
@@ -28,25 +28,28 @@ export async function GET(request: Request): Promise<NextResponse<WorkStatusResp
   const session = await getAccountSession();
   if (!isSignedIn(session)) return none();
 
-  const work = await (await getCatalog()).catalog.getWork(id);
-  if (!work) return none();
-
   try {
+    const { catalog } = await getCatalog();
+    const [work, grouping] = await Promise.all([catalog.getWork(id), catalog.grouping(id)]);
+    if (!work) return none();
+
     // Le mode démonstration n'a pas de session du portail : lu à chaque fois, sans cache
     const { levis } = session;
     let loans = levis ? cachedLoans(levis) : undefined;
     if (!loans) {
+      // Une action faite pendant la lecture oublie le dossier : ne pas y remettre l'ancien
+      const since = startLoansRead();
       const read = await readAccount(getAccountLoans);
       if (!read.ok) return none();
       loans = indexLoans(read.value);
-      if (levis) rememberLoans(levis, loans);
+      if (levis) rememberLoans(levis, loans, since);
     }
     return NextResponse.json(
-      { status: workStatus(loans, workIdentity(work), todayIso()) },
+      { status: workStatus(loans, workIdentity(work, grouping), todayIso()) },
       { headers: HEADERS },
     );
   } catch {
-    // Portail injoignable ou réponse illisible : la fiche s'affiche simplement sans l'état
+    // Catalogue ou portail injoignable, réponse illisible : la fiche s'affiche sans l'état
     return none();
   }
 }
