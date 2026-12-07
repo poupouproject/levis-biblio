@@ -103,7 +103,9 @@ tome, rythme (documents rendus), mois consécutifs, puis un écran de partage.
 Connecté, la fiche `/oeuvre/[id]` indique ce que l'usager a de l'œuvre, une seule mention par ordre de priorité : **en main** (date de retour, retard), **réservée** (prête, en transit, en attente avec le rang dans la file, suspendue ; succursale de retrait), **déjà empruntée** (dernière date, nombre de fois). Lien vers la page de Mon dossier concernée.
 
 - La fiche reste statique et identique pour tous : `WorkStatusBadge` demande l'état après l'affichage à `GET /compte/etat-oeuvre?oeuvre=<id>`, seul chemin où le cookie (`Path=/compte`) est envoyé. Hors connexion, la route répond `{ status: null }` sans requête au portail ; elle ne renvoie que l'état de l'œuvre demandée.
-- Lecture : `getAccountLoans` (emprunts, réservations, historique en parallèle, sans couvertures), refaite à chaque fiche ; rien n'est gardé. Un historique illisible ou désactivé ne bloque pas le reste.
+- Lecture : `getAccountLoans` (emprunts, réservations, historique en parallèle, sans couvertures). Un historique illisible ou désactivé ne bloque pas le reste.
+- **Cache de 5 minutes** (`loans-cache.ts`) : le dossier, réduit par `indexLoans` (ID des titres, dates, statut et rang des réservations ; pour l'historique, la clé `groupKey` au lieu du titre et de l'auteur), est gardé en mémoire pour passer d'une fiche à l'autre sans relire le portail. Clé : HMAC des cookies du portail avec `LEVIS_SESSION_SECRET` (jamais le jeton lui-même). Oublié à l'entrée dans Mon dossier (`withAccount`), avant et après chaque action, à la déconnexion et à l'expiration. Pas de cache en mode démonstration.
+- Limite : mémoire d'une seule instance du serveur (sur `globalThis`, partagée par les routes, les pages et les actions). Sur Vercel, l'oubli ne touche que l'instance qui sert la requête : une autre peut montrer un état vieux d'au plus 5 minutes. Un changement fait hors de LévisBiblio (retour au comptoir, réservation devenue prête) apparaît aussi avec ce délai au plus.
 - Correspondance (`work-status.ts`, fonction pure) : emprunts et réservations par `titleId` de n'importe quelle édition. L'historique n'a pas toujours l'ID du titre (`HistoryEntry.titleId`, lu d'un lien s'il y en a un) : à défaut, titre et auteur comparés avec `groupKey`, comme le catalogue regroupe ses éditions. Une réservation annulée inscrite à l'historique est écartée (`isCancelledHold`).
 
 Hors de portée, volontairement : paiement en ligne, changement de NIP, placer une nouvelle réservation (part d'une fiche du catalogue, protégée par Cloudflare).
@@ -119,7 +121,7 @@ Navigateur ── GET /compte/emprunts ──▶ Server Component → withAccoun
 Navigateur ── Server Action renewAction(codes-barres) ──▶ portail → relecture → résultat par document
 ```
 
-- **Aucune BD, aucun cache serveur.** Le seul état est le cookie `lb_dossier` : `iron-session` (chiffré + signé), `httpOnly`, `SameSite=Strict`, `Secure` en production, `Path=/compte`, durée 30 min renouvelée à chaque action. Il ne contient ni la carte ni le NIP.
+- **Aucune BD.** Seul cache serveur : l'état réduit du dossier pour les fiches, 5 minutes en mémoire (voir « Sur la fiche d'une œuvre »). Le seul état durable est le cookie `lb_dossier` : `iron-session` (chiffré + signé), `httpOnly`, `SameSite=Strict`, `Secure` en production, `Path=/compte`, durée 30 min renouvelée à chaque action. Il ne contient ni la carte ni le NIP.
 - **Connexion et déconnexion** : envois de formulaire classiques vers des routes (`/compte/connexion/ouvrir`, `/compte/deconnexion`), suivis d'une redirection 303 **relative**. C'est le parcours que reconnaissent les gestionnaires de mots de passe, il marche sans JavaScript, et la déconnexion reçoit toujours le cookie (chemin sous `/compte`) depuis n'importe quelle page. Ne jamais construire une redirection à partir de `request.url` : en dev, elle pointerait vers `localhost`.
 - **Lectures** : Server Components + `withAccount()` (`src/lib/account/dal.ts`). Session expirée côté portail → `/compte/expiree`, qui supprime le cookie périmé (une page ne peut pas le faire) puis renvoie à la connexion ; sinon, boucle de redirections.
 - **Écritures** : Server Actions (`src/app/compte/actions.ts`), protégées par la vérification d'origine intégrée de Next. Toutes les entrées sont revalidées côté serveur (formats de clés, codes de succursale, dates).
@@ -148,6 +150,7 @@ src/lib/account/
   recap.ts                     récapitulatif de l'année (calcul pur)
   work-status.ts                état personnel d'une œuvre sur sa fiche (calcul pur)
   work-status-label.ts         libellés de cet état (partagé client/serveur)
+  loans-cache.ts               cet état gardé 5 min en mémoire, par session (HMAC)
   share-image.tsx              image du récapitulatif à partager (next/og)
   demo.ts                      mode démonstration : dossier fictif et actions simulées
   rate-limit.ts                limite des tentatives de connexion

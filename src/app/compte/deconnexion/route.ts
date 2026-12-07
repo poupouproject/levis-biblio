@@ -1,5 +1,6 @@
 import { logout } from '@/lib/levis/auth';
 import { getAccountSession } from '@/lib/account/session';
+import { forgetLoans } from '@/lib/account/loans-cache';
 import { isSameOrigin } from '@/lib/account/origin';
 import { seeOther } from '@/lib/account/redirect';
 
@@ -17,6 +18,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const session = await getAccountSession();
   if (session.levis) await logout(session.levis); // Rien à fermer sur le portail en démo
+  forgetLoans(session.levis);
   session.destroy();
   return seeOther('/compte/connexion?raison=deconnecte');
 }

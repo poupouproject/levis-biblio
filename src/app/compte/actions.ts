@@ -14,6 +14,7 @@ import {
 import { BRANCHES } from '@/lib/levis/config';
 import { LevisError, SessionExpiredError } from '@/lib/levis/errors';
 import { getAccountSession } from '@/lib/account/session';
+import { forgetLoans } from '@/lib/account/loans-cache';
 import {
   demoChangePickup,
   demoHoldAction,
@@ -58,7 +59,10 @@ async function withSession(
       items = run.demo(demo);
     } else if (levis) {
       const client = new LevisClient(levis);
+      // Le dossier a pu changer, même si l'action échoue : la fiche d'une œuvre le relira
+      forgetLoans(levis);
       items = await run.portal(client);
+      forgetLoans(levis);
       session.levis = client.toState();
     }
     await session.save();
