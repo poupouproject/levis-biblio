@@ -1,3 +1,4 @@
+import { forgetLoans } from '@/lib/account/loans-cache';
 import { getAccountSession, isSignedIn } from '@/lib/account/session';
 import { seeOther } from '@/lib/account/redirect';
 import { returnPath, withReturn } from '@/lib/account/return-path';
@@ -11,6 +12,7 @@ import { returnPath, withReturn } from '@/lib/account/return-path';
  */
 export async function GET(request: Request): Promise<Response> {
   const session = await getAccountSession();
+  forgetLoans(session.levis);
   if (isSignedIn(session)) session.destroy();
   const suite = returnPath(new URL(request.url).searchParams.get('suite'));
   return seeOther(withReturn('/compte/connexion?raison=expiree', suite));
