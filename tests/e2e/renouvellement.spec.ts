@@ -67,6 +67,12 @@ test('la barre reste à l’écran, du début à la fin de la liste', async ({ p
   }
   await page.getByRole('checkbox', { name: 'Tout sélectionner' }).check();
   await expect(renewSelection(page)).toHaveText('Renouveler 5 documents');
+  // Tout en bas, la barre ne cache pas le pied de page.
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expectReachable(renewSelection(page));
+  await expectReachable(page.getByRole('link', { name: 'Confidentialité' }));
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

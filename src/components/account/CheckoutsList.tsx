@@ -151,9 +151,14 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
         })}
       </ul>
 
-      {/* Collée au bas de l'écran tant que la liste est visible, à toutes les largeurs. */}
+      {/* `fixed` et non `sticky` : sur un écran très bas (téléphone à l'horizontale), une barre
+          `sticky` ne remonterait pas au-dessus du début de la liste, donc resterait cachée.
+          La place au bas de la page est réservée dans globals.css. */}
       {(selecting || pending) && (
-        <div className="sticky bottom-0 z-30 -mx-4 border-t border-zinc-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgb(0_0_0/0.08)] backdrop-blur-md sm:bottom-4 sm:mx-0 sm:rounded-xl sm:border sm:pb-4 sm:shadow-lg dark:border-zinc-800 dark:bg-[#1a1a1a]/95">
+        <div
+          data-selection-bar
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgb(0_0_0/0.08)] backdrop-blur-md sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:w-[calc(100%-3rem)] sm:max-w-3xl sm:rounded-xl sm:border sm:pb-4 sm:shadow-lg dark:border-zinc-800 dark:bg-[#1a1a1a]/95"
+        >
           {pending ? (
             <p
               className="flex min-h-12 items-center justify-center gap-2 font-semibold text-zinc-700 dark:text-zinc-300"
