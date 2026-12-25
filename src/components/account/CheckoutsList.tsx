@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type JSX } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { CircleCheck, CirclePlus, Loader2, RefreshCw, X } from 'lucide-react';
 import type { Checkout, CoverStreams } from '@/types';
 import { renewAction } from '@/app/compte/actions';
 import { useAccountAction } from '@/hooks/useAccountAction';
@@ -17,10 +17,16 @@ interface CheckoutsListProps {
   today: string;
 }
 
+/**
+ * Emprunts en cours. Dès qu'un document est coché, la liste passe en mode sélection : le bouton
+ * de chaque carte ajoute ou retire le document, et seule la barre du bas renouvelle. Un
+ * « Renouveler » resté sur la carte ne traiterait que celle-ci, en ignorant les autres cochées.
+ */
 export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps): JSX.Element {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const { pending, result, run } = useAccountAction();
   const allSelected = selected.size === checkouts.length && checkouts.length > 0;
+  const selecting = selected.size > 0;
 
   const toggle = (barcode: string): void => {
     setSelected((prev) => {
@@ -34,19 +40,21 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
   const renew = (barcodes: string[]): void => {
     run(
       () => renewAction(barcodes),
-      () => {
-        setSelected(new Set());
+      (res) => {
+        // Demande non aboutie (réseau, portail) : la sélection reste, pour réessayer.
+        if (res.items.length > 0) setSelected(new Set());
       },
     );
   };
 
   return (
-    <div className="flex flex-col gap-4 pb-24 sm:pb-0">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-600 dark:text-zinc-400">
           <input
             type="checkbox"
             checked={allSelected}
+            disabled={pending}
             onChange={() => {
               setSelected(allSelected ? new Set() : new Set(checkouts.map((c) => c.barcode)));
             }}
@@ -72,6 +80,7 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
                   <input
                     type="checkbox"
                     checked={isSelected}
+                    disabled={pending}
                     onChange={() => {
                       toggle(checkout.barcode);
                     }}
@@ -91,15 +100,33 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
                 </>
               }
               actions={
-                <CardAction
-                  disabled={pending}
-                  onClick={() => {
-                    renew([checkout.barcode]);
-                  }}
-                  icon={<RefreshCw className="h-4 w-4" aria-hidden />}
-                >
-                  Renouveler
-                </CardAction>
+                selecting ? (
+                  <CardAction
+                    disabled={pending}
+                    onClick={() => {
+                      toggle(checkout.barcode);
+                    }}
+                    icon={
+                      isSelected ? (
+                        <CircleCheck className="h-4 w-4 text-[#b88f42]" aria-hidden />
+                      ) : (
+                        <CirclePlus className="h-4 w-4" aria-hidden />
+                      )
+                    }
+                  >
+                    {isSelected ? 'Retirer de la sélection' : 'Ajouter à la sélection'}
+                  </CardAction>
+                ) : (
+                  <CardAction
+                    disabled={pending}
+                    onClick={() => {
+                      renew([checkout.barcode]);
+                    }}
+                    icon={<RefreshCw className="h-4 w-4" aria-hidden />}
+                  >
+                    Renouveler
+                  </CardAction>
+                )
               }
             >
               {checkout.alert && (
@@ -113,32 +140,41 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
         })}
       </ul>
 
-      {selected.size > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:static sm:rounded-xl sm:border dark:border-zinc-800 dark:bg-[#1a1a1a]/95">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              renew([...selected]);
-            }}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d4a853] px-4 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-[#b88f42] disabled:opacity-60"
-          >
-            {pending ? (
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-            ) : (
-              <RefreshCw className="h-5 w-5" aria-hidden />
-            )}
-            {pending
-              ? 'Renouvellement en cours…'
-              : `Renouveler la sélection (${String(selected.size)})`}
-          </button>
+      {/* Collée au bas de l'écran tant que la liste est visible, à toutes les largeurs. */}
+      {(selecting || pending) && (
+        <div className="sticky bottom-0 z-30 -mx-4 border-t border-zinc-200 bg-white/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgb(0_0_0/0.08)] backdrop-blur-md sm:bottom-4 sm:mx-0 sm:rounded-xl sm:border sm:pb-4 sm:shadow-lg dark:border-zinc-800 dark:bg-[#1a1a1a]/95">
+          {pending ? (
+            <p
+              className="flex min-h-12 items-center justify-center gap-2 font-semibold text-zinc-700 dark:text-zinc-300"
+              role="status"
+            >
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> Renouvellement en cours…
+            </p>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelected(new Set());
+                }}
+                aria-label="Annuler la sélection"
+                className="flex min-h-12 items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" aria-hidden /> Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  renew([...selected]);
+                }}
+                className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#d4a853] px-3 font-semibold text-white shadow-sm transition-colors hover:bg-[#b88f42]"
+              >
+                <RefreshCw className="h-5 w-5 shrink-0" aria-hidden />
+                Renouveler {plural(selected.size, 'document')}
+              </button>
+            </div>
+          )}
         </div>
-      )}
-      {pending && selected.size === 0 && (
-        <p className="flex items-center justify-center gap-2 text-sm text-zinc-500" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Communication avec la
-          bibliothèque…
-        </p>
       )}
     </div>
   );
