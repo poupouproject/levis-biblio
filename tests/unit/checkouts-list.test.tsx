@@ -83,15 +83,40 @@ describe('renouvellement depuis la liste des emprunts', () => {
     expect(screen.getAllByRole('button', { name: 'Renouveler' })).toHaveLength(3);
   });
 
-  it('garde la sélection quand la demande n’a pas abouti', async () => {
+  it('un double appui sur « Retirer » ou « Annuler » ne renouvelle rien', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    renewAction.mockImplementation((ids) => Promise.resolve(renewed(ids)));
+    renderList();
+    const firstRenew = (): void => {
+      const [first] = screen.getAllByRole('button', { name: 'Renouveler' });
+      if (!first) throw new Error('bouton absent');
+      fireEvent.click(first);
+    };
+    fireEvent.click(box('Alpha'));
+    fireEvent.click(button('Retirer de la sélection'));
+    now.mockReturnValue(1200);
+    firstRenew();
+    fireEvent.click(box('Alpha'));
+    fireEvent.click(button('Annuler la sélection'));
+    now.mockReturnValue(1400);
+    firstRenew();
+    expect(renewAction).not.toHaveBeenCalled();
+
+    // Un appui voulu, un peu plus tard, fonctionne.
+    now.mockReturnValue(2500);
+    firstRenew();
+    expect(renewAction).toHaveBeenCalledExactlyOnceWith(['1001']);
+    now.mockRestore();
+  });
+
+  it('vide la sélection même quand la demande n’a pas abouti : elle a pu être traitée', async () => {
     renewAction.mockRejectedValue(new Error('réseau'));
     renderList();
     fireEvent.click(box('Alpha'));
     fireEvent.click(button('Renouveler 1 document'));
     await waitFor(() => {
-      expect(renewAction).toHaveBeenCalledOnce();
+      expect(screen.getAllByRole('button', { name: 'Renouveler' })).toHaveLength(3);
     });
-    expect(await screen.findByRole('button', { name: 'Renouveler 1 document' })).toBeEnabled();
-    expect(box('Alpha')).toBeChecked();
+    expect(box('Alpha')).not.toBeChecked();
   });
 });

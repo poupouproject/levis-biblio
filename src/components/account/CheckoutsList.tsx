@@ -5,6 +5,7 @@ import { CircleCheck, CirclePlus, Loader2, RefreshCw, X } from 'lucide-react';
 import type { Checkout, CoverStreams } from '@/types';
 import { renewAction } from '@/app/compte/actions';
 import { useAccountAction } from '@/hooks/useAccountAction';
+import { useDoubleTapGuard } from '@/hooks/useDoubleTapGuard';
 import { plural } from '@/lib/account/format';
 import { StreamedCover, StreamedIsbn } from './StreamedCover';
 import { CardAction, DocumentCard, MetaChip } from './DocumentCard';
@@ -24,27 +25,36 @@ interface CheckoutsListProps {
  */
 export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps): JSX.Element {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const guard = useDoubleTapGuard();
   const { pending, result, run } = useAccountAction();
   const allSelected = selected.size === checkouts.length && checkouts.length > 0;
   const selecting = selected.size > 0;
 
+  const select = (next: Set<string>): void => {
+    // « Renouveler » reprend alors sa place sur les cartes, là où l'usager vient d'appuyer.
+    if (next.size === 0) guard.arm();
+    setSelected(next);
+  };
+
   const toggle = (barcode: string): void => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(barcode)) next.delete(barcode);
-      else next.add(barcode);
-      return next;
-    });
+    const next = new Set(selected);
+    if (!next.delete(barcode)) next.add(barcode);
+    select(next);
   };
 
   const renew = (barcodes: string[]): void => {
     run(
       () => renewAction(barcodes),
-      (res) => {
-        // Demande non aboutie (réseau, portail) : la sélection reste, pour réessayer.
-        if (res.items.length > 0) setSelected(new Set());
+      // Même après une erreur : la demande a pu être traitée, et une sélection encore prête
+      // inviterait à renouveler deux fois.
+      () => {
+        setSelected(new Set());
       },
     );
+  };
+
+  const renewOne = (barcode: string): void => {
+    if (!guard.isArmed()) renew([barcode]);
   };
 
   return (
@@ -56,7 +66,7 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
             checked={allSelected}
             disabled={pending}
             onChange={() => {
-              setSelected(allSelected ? new Set() : new Set(checkouts.map((c) => c.barcode)));
+              select(allSelected ? new Set() : new Set(checkouts.map((c) => c.barcode)));
             }}
             className="h-5 w-5 rounded accent-[#d4a853]"
           />
@@ -65,7 +75,8 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
         <span className="text-sm text-zinc-500">{plural(checkouts.length, 'document')}</span>
       </div>
 
-      <ul className="flex flex-col gap-3">
+      {/* Marge de défilement : au clavier, le contrôle actif reste au-dessus de la barre. */}
+      <ul className="flex flex-col gap-3 [&_:is(a,button,input)]:scroll-mb-32">
         {checkouts.map((checkout) => {
           const isSelected = selected.has(checkout.barcode);
           return (
@@ -120,7 +131,7 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
                   <CardAction
                     disabled={pending}
                     onClick={() => {
-                      renew([checkout.barcode]);
+                      renewOne(checkout.barcode);
                     }}
                     icon={<RefreshCw className="h-4 w-4" aria-hidden />}
                   >
@@ -155,7 +166,7 @@ export function CheckoutsList({ checkouts, covers, today }: CheckoutsListProps):
               <button
                 type="button"
                 onClick={() => {
-                  setSelected(new Set());
+                  select(new Set());
                 }}
                 aria-label="Annuler la sélection"
                 className="flex min-h-12 items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
