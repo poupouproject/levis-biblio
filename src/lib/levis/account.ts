@@ -20,7 +20,7 @@ import { injectNotices, injectionEnabled } from '@/lib/catalog/injection';
 import { getCatalog, type CatalogSourceName } from '@/lib/catalog/source';
 import type { LevisClient } from './client';
 import { LEVIS_ACCOUNT_PATH, branchName } from './config';
-import { LevisError, ParseError } from './errors';
+import { LevisError, ParseError, SessionExpiredError, UnconfirmedError } from './errors';
 import {
   parseCheckoutMessages,
   parseCheckouts,
@@ -205,14 +205,23 @@ export async function renewCheckouts(
 
   const zoneId = linkedZoneId(before.zone, form.id);
   let messages: string[] = [];
-  if (zoneId) {
-    form.fields.set('t:zoneid', zoneId);
-    messages = parseCheckoutMessages(zoneHtml(await client.submitZone(form.action, form.fields)));
-  } else {
-    await client.postForm(form.action, form.fields);
+  let after: CheckoutsData;
+  try {
+    if (zoneId) {
+      form.fields.set('t:zoneid', zoneId);
+      messages = parseCheckoutMessages(zoneHtml(await client.submitZone(form.action, form.fields)));
+    } else {
+      await client.postForm(form.action, form.fields);
+    }
+    after = await loadCheckouts(client);
+  } catch (error) {
+    if (error instanceof SessionExpiredError) throw error;
+    throw new UnconfirmedError(
+      'La bibliothèque n’a pas confirmé le renouvellement. Actualisez la page et vérifiez les dates de retour avant de réessayer.',
+      { cause: error },
+    );
   }
 
-  const after = await loadCheckouts(client);
   return targets.map((target) => {
     const updated = after.checkouts.find((c) => c.barcode === target.barcode);
     const renewed =

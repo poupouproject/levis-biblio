@@ -32,6 +32,17 @@ export class UpstreamError extends LevisError {
   }
 }
 
+/**
+ * Action envoyée au portail, mais résultat inconnu (panne pendant l'envoi ou la relecture) : elle
+ * a pu être appliquée, il ne faut pas inviter à la refaire sans vérifier.
+ */
+export class UnconfirmedError extends LevisError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UnconfirmedError';
+  }
+}
+
 /** La structure HTML du portail a changé et n'est plus reconnue. */
 export class ParseError extends LevisError {
   constructor(what: string) {

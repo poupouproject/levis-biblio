@@ -1,0 +1,39 @@
+name: Tests de bout en bout
+
+# Parcours de Mon dossier dans Chromium et WebKit (le moteur de Safari), sur le dossier
+# fictif : le portail de la Ville n'est jamais contacté. Vérification informative : elle n'est
+# pas exigée par la règle de main.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Tests e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - name: Conserver les captures des échecs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures-e2e
+          path: test-results/
+          if-no-files-found: ignore

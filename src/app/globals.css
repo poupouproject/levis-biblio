@@ -32,6 +32,12 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Barre de sélection fixée au bas de l'écran (CheckoutsList) : la page se termine plus bas, pour
+   que le pied de page reste accessible. */
+body:has([data-selection-bar]) {
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+}
+
 /* ─── Squelettes : <SkeletonScope> applique ces règles à n'importe quel composant ─── */
 :root {
   --skeleton: #e4e4e7; /* zinc-200 */
