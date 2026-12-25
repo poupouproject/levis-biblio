@@ -119,6 +119,7 @@ En mode dev, le téléphone peut ouvrir `http://<adresse-du-PC>:3000` sur le mê
 | `npm run test:unit`       | Tests unitaires                                                            |
 | `npm run test:unit:watch` | Tests en continu                                                           |
 | `npm run test:coverage`   | Couverture de code                                                         |
+| `npm run test:e2e`        | Parcours dans Chromium et WebKit, sur le dossier fictif (port 3100)        |
 | `npm run test:live`       | Vérifie le portail avec un vrai compte (lecture seule, en local seulement) |
 | `npm run format`          | Formatage Prettier                                                         |
 | `npm run catalogue:demo`  | Régénère le jeu de démo du catalogue depuis la base locale                 |

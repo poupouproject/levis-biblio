@@ -229,6 +229,7 @@ Avec la seule pastille (`LEVIS_BANNIERE_DEMO=1`, sans `LEVIS_DEMO`), la page de 
 ## 6. Tests
 
 - `npm run test:unit` : parseurs, utilitaires Tapestry, formats, limite de tentatives (fixtures synthétiques).
+- `npm run test:e2e` : renouvellement dans Chromium et WebKit (moteur de Safari), sur ordinateur et téléphone émulé, avec le dossier fictif. Lance son propre `next dev` (port 3100) : arrêter d'abord celui du même dossier. La première fois : `npx playwright install chromium webkit`.
 - `npm run test:live` : contre le vrai portail, **lecture seule** (connexion, emprunts, réservations, historique, amendes, profil, refus d'une carte fictive). À lancer après une mise à jour du portail pour détecter un changement de structure. Jamais en CI.
 
 ## 7. À valider
