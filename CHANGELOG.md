@@ -1,5 +1,14 @@
 # levis-biblio
 
+## 0.12.2
+
+Mise en production : 2026-12-25
+
+### Correctifs
+
+- Renouveler plusieurs emprunts est plus clair : dès qu’un document est coché, un seul bouton renouvelle toute la sélection, et il reste visible au bas de l’écran, sur téléphone comme sur ordinateur.
+- Si la bibliothèque ne confirme pas un renouvellement, le message invite à vérifier les dates de retour avant de réessayer, pour éviter de renouveler deux fois.
+
 ## 0.12.1
 
 Mise en production : 2026-11-21
